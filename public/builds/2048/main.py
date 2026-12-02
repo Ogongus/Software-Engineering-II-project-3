@@ -36,3 +36,23 @@ screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("2048")
 
 clock = pygame.time.Clock()
+
+# --------------------------------------------------
+# FONTS
+# --------------------------------------------------
+
+title_font = pygame.font.Font(None, 96)
+big_font = pygame.font.Font(None, 64)
+font = pygame.font.Font(None, 36)
+small_font = pygame.font.Font(None, 24)
+label_font = pygame.font.Font(None, 20)
+
+# Tile digits shrink as numbers get longer
+TILE_FONTS = {
+    1: pygame.font.Font(None, 72),
+    2: pygame.font.Font(None, 68),
+    3: pygame.font.Font(None, 58),
+    4: pygame.font.Font(None, 46),
+    5: pygame.font.Font(None, 38),
+}
+
