@@ -454,3 +454,241 @@ def draw_game(state, grid, score, best, anim, popups, state_since):
 
     pygame.display.update()
 
+# --------------------------------------------------
+# MAIN GAME LOOP
+# --------------------------------------------------
+
+async def main():
+
+    grid = new_grid()
+    score = 0
+    best = load_best()
+
+    state = "playing"       # "playing", "won", "over"
+    state_since = 0
+    keep_going = False      # player chose to continue past 2048
+
+    anim = None             # current slide/pop animation
+    pending = None          # one buffered move pressed mid-slide
+    popups = []             # floating "+points"
+
+    undo = None             # (grid, score) before the last move
+
+    swipe_start = None
+
+    def set_state(new_state):
+        nonlocal state, state_since
+        state = new_state
+        state_since = pygame.time.get_ticks()
+
+    def start_game():
+        nonlocal grid, score, keep_going, anim, pending, popups, undo
+
+        grid = new_grid()
+        score = 0
+        keep_going = False
+        pending = None
+        popups = []
+        undo = None
+
+        spawns = [add_random_tile(grid), add_random_tile(grid)]
+
+        # New-game tiles just pop in, no slide
+        anim = {
+            "start": pygame.time.get_ticks() - SLIDE_MS,
+            "moves": [],
+            "merged": set(),
+            "spawn": spawns,
+        }
+
+        set_state("playing")
+
+    def do_move(direction):
+        nonlocal grid, score, best, anim, undo
+
+        result, points, moves, merged, changed = slide(grid, direction)
+
+        if not changed:
+            return
+
+        undo = ([row[:] for row in grid], score)
+
+        grid = result
+        score += points
+
+        if points:
+            popups.append({"points": points, "start": pygame.time.get_ticks()})
+
+        if score > best:
+            best = score
+            save_best(best)
+
+        spawn = add_random_tile(grid)
+
+        anim = {
+            "start": pygame.time.get_ticks(),
+            "moves": moves,
+            "merged": merged,
+            "spawn": [spawn] if spawn else [],
+        }
+
+        if not keep_going and has_tile(grid, WIN_VALUE):
+            set_state("won")
+        elif not can_move(grid):
+            set_state("over")
+
+    def do_undo():
+        nonlocal grid, score, anim, pending, undo
+
+        if undo is None:
+            return
+
+        grid, score = undo
+        undo = None
+        anim = None
+        pending = None
+        set_state("playing")
+
+    def request_move(direction):
+        """Move now, or buffer it if tiles are still sliding."""
+
+        nonlocal pending
+
+        now = pygame.time.get_ticks()
+
+        if anim and now - anim["start"] < SLIDE_MS:
+            pending = direction
+        else:
+            do_move(direction)
+
+    def keep_playing():
+        nonlocal keep_going
+        keep_going = True
+        set_state("playing")
+
+    start_game()
+
+    key_dirs = {
+        pygame.K_UP: UP, pygame.K_w: UP,
+        pygame.K_DOWN: DOWN, pygame.K_s: DOWN,
+        pygame.K_LEFT: LEFT, pygame.K_a: LEFT,
+        pygame.K_RIGHT: RIGHT, pygame.K_d: RIGHT,
+    }
+
+    running = True
+
+    while running:
+
+        # ------------------------------------------
+        # INPUT
+        # ------------------------------------------
+
+        for event in pygame.event.get():
+
+            if event.type == pygame.QUIT:
+                running = False
+
+            # Works in every state
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_n:
+                    start_game()
+                    continue
+                if event.key in (pygame.K_u, pygame.K_BACKSPACE, pygame.K_z):
+                    do_undo()
+                    continue
+
+            if (
+                event.type == pygame.MOUSEBUTTONDOWN
+                and event.button == 1
+                and new_game_button.collidepoint(event.pos)
+            ):
+                start_game()
+                swipe_start = None
+                continue
+
+            # PLAYING
+            if state == "playing":
+
+                if event.type == pygame.KEYDOWN and event.key in key_dirs:
+                    request_move(key_dirs[event.key])
+
+                elif (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    and event.button == 1
+                ):
+                    swipe_start = event.pos
+
+                elif (
+                    event.type == pygame.MOUSEBUTTONUP
+                    and event.button == 1
+                    and swipe_start is not None
+                ):
+                    dx = event.pos[0] - swipe_start[0]
+                    dy = event.pos[1] - swipe_start[1]
+                    swipe_start = None
+
+                    if max(abs(dx), abs(dy)) >= SWIPE_MIN:
+                        if abs(dx) > abs(dy):
+                            request_move(RIGHT if dx > 0 else LEFT)
+                        else:
+                            request_move(DOWN if dy > 0 else UP)
+
+            # WON (reached 2048)
+            elif state == "won":
+
+                if event.type == pygame.KEYDOWN and event.key in (
+                    pygame.K_RETURN,
+                    pygame.K_SPACE,
+                    pygame.K_c,
+                ):
+                    keep_playing()
+
+                elif (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    and event.button == 1
+                ):
+                    keep_playing()
+
+            # GAME OVER
+            elif state == "over":
+
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_r:
+                    start_game()
+
+                elif (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    and event.button == 1
+                ):
+                    start_game()
+
+        # ------------------------------------------
+        # UPDATE
+        # ------------------------------------------
+
+        now = pygame.time.get_ticks()
+
+        # Run a buffered move once the slide finishes
+        if pending and state == "playing":
+            if anim is None or now - anim["start"] >= SLIDE_MS:
+                direction, pending = pending, None
+                do_move(direction)
+
+        if anim and now - anim["start"] >= SLIDE_MS + POP_MS:
+            anim = None
+
+        popups = [p for p in popups if now - p["start"] < 700]
+
+        # ------------------------------------------
+        # DRAW
+        # ------------------------------------------
+
+        draw_game(state, grid, score, best, anim, popups, state_since)
+
+        clock.tick(60)
+
+        # Required for Pygbag/browser compatibility
+        await asyncio.sleep(0)
+
+    pygame.quit()
+
+asyncio.run(main())
