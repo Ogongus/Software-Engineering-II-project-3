@@ -99,3 +99,25 @@ SUPER_TILE = (150, 90, 200)  # anything past 2048
 
 new_game_button = pygame.Rect(WIDTH - 22 - 140, 100, 140, 40)
 
+# --------------------------------------------------
+# BEST SCORE (browser localStorage when running in pygbag)
+# --------------------------------------------------
+
+def load_best():
+    if sys.platform == "emscripten":
+        try:
+            import platform
+            value = platform.window.localStorage.getItem(BEST_KEY)
+            return int(value) if value else 0
+        except Exception:
+            pass
+    return 0
+
+
+def save_best(value):
+    if sys.platform == "emscripten":
+        try:
+            import platform
+            platform.window.localStorage.setItem(BEST_KEY, str(value))
+        except Exception:
+            pass
